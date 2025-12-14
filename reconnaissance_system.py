@@ -1,6 +1,9 @@
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
+import cv2
+from PIL import Image, ImageTk
+
 # Couleurs et polices
 BG_ROOT = "#f3f4f6"
 BG_LEFT = "#ffffff"
@@ -20,15 +23,20 @@ FRAME_SIZE = (780, 520)
 
 
 class RecognitionSystemApp:
-    # Point d'entree de notre application
+    # Point d'entrée de notre application
     def __init__(self):
         self.known_names = []
-        self.setup_gui()
 
-    # Construction de la fenetre principale
+        self.video = None
+        self.camera_running = False
+
+        self.setup_gui()
+        self.start_camera()
+
+    # Construction de la fenêtre principale
     def setup_gui(self):
         self.root = tk.Tk()
-        self.root.title("Controle d'acces - Restaurant scolaire")
+        self.root.title("Contrôle d'accès - Restaurant scolaire")
         self.root.geometry("1100x650")
         self.root.configure(bg=BG_ROOT)
 
@@ -36,7 +44,7 @@ class RecognitionSystemApp:
         main = tk.Frame(self.root, bg=BG_ROOT)
         main.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
 
-        # Panneau gauche (zone camera)
+        # Panneau gauche (zone caméra)
         left = tk.Frame(
             main,
             bg=BG_LEFT,
@@ -48,24 +56,22 @@ class RecognitionSystemApp:
         )
         left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 6))
 
-        title_cam = tk.Label(left, text="Camera", font=FONT_TITLE, bg=BG_LEFT, fg=COLOR_PRIMARY)
+        title_cam = tk.Label(left, text="Caméra", font=FONT_TITLE, bg=BG_LEFT, fg=COLOR_PRIMARY)
         title_cam.pack(pady=(8, 4))
 
-        # Zone video (pour l'instant vide)
         self.video_label = tk.Label(left, bg="black")
         self.video_label.pack(padx=12, pady=12, fill=tk.BOTH, expand=True)
 
-        # Texte d'information sous la video
         self.info_label = tk.Label(
             left,
-            text="Interface prete. Prochaine etape: camera OpenCV.",
+            text="Caméra en cours de démarrage...",
             font=FONT_TEXT,
             bg=BG_LEFT,
             fg=COLOR_MUTED
         )
         self.info_label.pack(pady=(4, 8))
 
-        # Panneau droit (controle)
+        # Panneau droit (contrôle)
         right = tk.Frame(
             main,
             bg=BG_RIGHT,
@@ -81,7 +87,7 @@ class RecognitionSystemApp:
 
         title_panel = tk.Label(
             right,
-            text="Panneau de controle",
+            text="Panneau de contrôle",
             font=FONT_TITLE,
             bg=BG_RIGHT,
             fg=COLOR_TEXT,
@@ -90,7 +96,7 @@ class RecognitionSystemApp:
 
         tk.Label(
             right,
-            text="1) Ajouter un visage\n2) Regarder la camera\n3) Le nom s'affiche si reconnu",
+            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Le nom s'affiche si reconnu",
             font=FONT_TEXT,
             bg=BG_RIGHT,
             fg=COLOR_MUTED,
@@ -101,7 +107,7 @@ class RecognitionSystemApp:
 
         self.last_label = tk.Label(
             right,
-            text="Derniere personne reconnue : -",
+            text="Dernière personne reconnue : -",
             font=FONT_SECTION,
             bg=BG_RIGHT,
             fg=COLOR_TEXT,
@@ -128,7 +134,7 @@ class RecognitionSystemApp:
 
         tk.Button(
             btn_frame,
-            text="Supprimer le visage selectionne",
+            text="Supprimer le visage sélectionné",
             font=FONT_TEXT,
             bg=COLOR_DANGER,
             fg="white",
@@ -139,7 +145,7 @@ class RecognitionSystemApp:
 
         tk.Label(
             right,
-            text="Personnes enregistrees :",
+            text="Personnes enregistrées :",
             font=FONT_SECTION,
             bg=BG_RIGHT,
             fg=COLOR_TEXT,
@@ -171,44 +177,81 @@ class RecognitionSystemApp:
             command=self.quit_app,
         ).pack(fill=tk.X, padx=20, pady=(4, 10))
 
-    # Ajouter une personne (mode demo: on ajoute juste le nom)
+    # Caméra
+    def start_camera(self):
+        self.video = cv2.VideoCapture(0)
+        if not self.video.isOpened():
+            self.set_info("Erreur : caméra introuvable (index 0).", COLOR_DANGER)
+            return
+
+        self.camera_running = True
+        self.set_info("Caméra démarrée.", COLOR_PRIMARY)
+        self.update_camera()
+
+    def update_camera(self):
+        if not self.camera_running or self.video is None:
+            return
+
+        ret, frame = self.video.read()
+        if not ret:
+            self.set_info("Erreur : impossible de lire la caméra.", COLOR_DANGER)
+            self.root.after(200, self.update_camera)
+            return
+
+        self.show_frame(frame)
+        self.root.after(20, self.update_camera)
+
+    def show_frame(self, frame):
+        frame = cv2.resize(frame, FRAME_SIZE)
+        frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+        img = Image.fromarray(frame)
+        imgtk = ImageTk.PhotoImage(image=img)
+
+        self.video_label.imgtk = imgtk
+        self.video_label.configure(image=imgtk)
+
+    # Ajouter une personne (mode démo)
     def add_user(self):
         name = simpledialog.askstring("Nouvelle personne", "Nom de la personne :")
         if not name:
             return
         self.known_names.append(name)
         self.refresh_names_list()
-        self.set_info(f"{name} ajoute (mode demo).", COLOR_PRIMARY)
+        self.set_info(f"{name} ajouté (mode démo).", COLOR_PRIMARY)
 
-    # Supprimer la personne selectionnee
+    # Supprimer la personne sélectionnée
     def delete_user(self):
         if not self.known_names:
-            messagebox.showwarning("Aucun visage", "Aucune personne enregistree.")
+            messagebox.showwarning("Aucun visage", "Aucune personne enregistrée.")
             return
 
         selection = self.names_list.curselection()
         if not selection:
-            messagebox.showwarning("Selection vide", "Selectionne une personne dans la liste.")
+            messagebox.showwarning("Sélection vide", "Sélectionne une personne dans la liste.")
             return
 
         index = selection[0]
         name = self.known_names[index]
         self.known_names.pop(index)
         self.refresh_names_list()
-        self.set_info(f"{name} supprime (mode demo).", COLOR_DANGER)
+        self.set_info(f"{name} supprimé (mode démo).", COLOR_DANGER)
 
-    # Met a jour l'affichage de la liste
+    # Met à jour l'affichage de la liste
     def refresh_names_list(self):
         self.names_list.delete(0, tk.END)
         for name in self.known_names:
             self.names_list.insert(tk.END, name)
 
-    # Met a jour le texte d'information
+    # Met à jour le texte d'information
     def set_info(self, text, color):
         self.info_label.config(text=text, fg=color)
 
     # Fermeture propre
     def quit_app(self):
+        self.camera_running = False
+        if self.video is not None:
+            self.video.release()
         self.root.quit()
         self.root.destroy()
 

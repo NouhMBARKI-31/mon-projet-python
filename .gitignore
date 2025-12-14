@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+face_samples/
+face_recognizer.yml
+names.pkl
+.DS_Store

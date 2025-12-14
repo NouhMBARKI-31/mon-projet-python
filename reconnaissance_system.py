@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
-# Couleurs et polices (on garde les memes noms que ton code final)
+# Couleurs et polices
 BG_ROOT = "#f3f4f6"
 BG_LEFT = "#ffffff"
 BG_RIGHT = "#e5e7eb"
@@ -31,15 +31,72 @@ class RecognitionSystemApp:
         self.root.geometry("1100x650")
         self.root.configure(bg=BG_ROOT)
 
-        # Petit texte temporaire pour voir que ca fonctionne
-        label = tk.Label(
-            self.root,
-            text="Bloc 1.1 OK. Prochaine etape: ajouter les panneaux.",
-            font=FONT_TEXT,
-            bg=BG_ROOT,
-            fg=COLOR_TEXT
+        # Conteneur principal
+        main = tk.Frame(self.root, bg=BG_ROOT)
+        main.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
+
+        # Panneau gauche (zone camera)
+        left = tk.Frame(
+            main,
+            bg=BG_LEFT,
+            bd=1,
+            relief=tk.SOLID,
+            highlightbackground=COLOR_BORDER,
+            highlightcolor=COLOR_BORDER,
+            highlightthickness=1,
         )
-        label.pack(pady=20)
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 6))
+
+        title_cam = tk.Label(left, text="Camera", font=FONT_TITLE, bg=BG_LEFT, fg=COLOR_PRIMARY)
+        title_cam.pack(pady=(8, 4))
+
+        # Zone video (pour l'instant vide)
+        self.video_label = tk.Label(left, bg="black")
+        self.video_label.pack(padx=12, pady=12, fill=tk.BOTH, expand=True)
+
+        # Petit texte temporaire pour voir que ca fonctionne
+        self.info_label = tk.Label(
+            left,
+            text="Bloc 1.2 OK. Prochaine etape: ajouter boutons + liste.",
+            font=FONT_TEXT,
+            bg=BG_LEFT,
+            fg=COLOR_MUTED
+        )
+        self.info_label.pack(pady=(4, 8))
+
+        # Panneau droit (controle)
+        right = tk.Frame(
+            main,
+            bg=BG_RIGHT,
+            bd=1,
+            relief=tk.SOLID,
+            highlightbackground=COLOR_BORDER,
+            highlightcolor=COLOR_BORDER,
+            highlightthickness=1,
+            width=320,
+        )
+        right.pack(side=tk.RIGHT, fill=tk.Y, padx=(6, 0))
+        right.pack_propagate(False)
+
+        title_panel = tk.Label(
+            right,
+            text="Panneau de controle",
+            font=FONT_TITLE,
+            bg=BG_RIGHT,
+            fg=COLOR_TEXT,
+        )
+        title_panel.pack(pady=(10, 6))
+
+        tk.Button(
+            right,
+            text="Quitter",
+            font=FONT_TEXT,
+            bg=COLOR_MUTED,
+            fg="white",
+            relief=tk.FLAT,
+            cursor="hand2",
+            command=self.quit_app,
+        ).pack(fill=tk.X, padx=20, pady=(20, 10))
 
     # Fermeture propre
     def quit_app(self):

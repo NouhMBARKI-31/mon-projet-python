@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
+import os
 import cv2
 from PIL import Image, ImageTk
 
@@ -21,6 +22,9 @@ FONT_MONO = ("Consolas", 10)
 
 FRAME_SIZE = (780, 520)
 
+FACE_SAMPLES_DIR = "face_samples"
+SAMPLE_TARGET = 30
+
 
 class RecognitionSystemApp:
     # Point d'entrée de notre application
@@ -32,6 +36,10 @@ class RecognitionSystemApp:
 
         cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
         self.face_cascade = cv2.CascadeClassifier(cascade_path)
+
+        self.current_mode = "detection"
+        self.capture_samples = []
+        self.capture_name = ""
 
         self.setup_gui()
         self.start_camera()
@@ -99,7 +107,7 @@ class RecognitionSystemApp:
 
         tk.Label(
             right,
-            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Le nom s'affiche si reconnu",
+            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Capture puis reconnaissance",
             font=FONT_TEXT,
             bg=BG_RIGHT,
             fg=COLOR_MUTED,
@@ -204,18 +212,18 @@ class RecognitionSystemApp:
             self.root.after(200, self.update_camera)
             return
 
-        frame = self.process_detection(frame)
+        frame = self.process_frame(frame)
         self.show_frame(frame)
         self.root.after(20, self.update_camera)
 
+    def process_frame(self, frame):
+        if self.current_mode == "capture":
+            return self.process_capture(frame)
+        return self.process_detection(frame)
+
     def process_detection(self, frame):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-
-        faces = self.face_cascade.detectMultiScale(
-            gray,
-            scaleFactor=1.3,
-            minNeighbors=5
-        )
+        faces = self.face_cascade.detectMultiScale(gray, 1.3, 5)
 
         if len(faces) == 0:
             self.set_info("Aucun visage détecté.", COLOR_MUTED)
@@ -225,6 +233,40 @@ class RecognitionSystemApp:
 
         for (x, y, w, h) in faces:
             cv2.rectangle(frame, (x, y), (x + w, y + h), (34, 197, 94), 2)
+
+        return frame
+
+    def process_capture(self, frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = self.face_cascade.detectMultiScale(gray, 1.3, 5)
+
+        if len(faces) == 0:
+            self.set_info(f"Capture de {self.capture_name} : aucun visage détecté.", COLOR_MUTED)
+            return frame
+
+        (x, y, w, h) = faces[0]
+        face_sample = gray[y:y + h, x:x + w]
+        face_sample = cv2.resize(face_sample, (200, 200))
+        self.capture_samples.append(face_sample)
+
+        cv2.rectangle(frame, (x, y), (x + w, y + h), (34, 197, 94), 2)
+        cv2.putText(
+            frame,
+            f"{len(self.capture_samples)}/{SAMPLE_TARGET}",
+            (x, max(20, y - 10)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.9,
+            (34, 197, 94),
+            2
+        )
+
+        self.set_info(
+            f"Capture de {self.capture_name} : {len(self.capture_samples)}/{SAMPLE_TARGET}",
+            COLOR_PRIMARY
+        )
+
+        if len(self.capture_samples) >= SAMPLE_TARGET:
+            self.finish_capture()
 
         return frame
 
@@ -238,16 +280,50 @@ class RecognitionSystemApp:
         self.video_label.imgtk = imgtk
         self.video_label.configure(image=imgtk)
 
-    # Ajouter une personne (mode démo)
+    # Gestion des personnes
     def add_user(self):
+        if self.current_mode == "capture":
+            messagebox.showwarning("Capture en cours", "Une capture est déjà en cours.")
+            return
+
         name = simpledialog.askstring("Nouvelle personne", "Nom de la personne :")
         if not name:
             return
+
+        if name in self.known_names:
+            messagebox.showerror("Erreur", f"{name} existe déjà.")
+            return
+
+        self.capture_name = name
+        self.capture_samples = []
+        self.current_mode = "capture"
+        self.set_info(f"Capture de {name} en cours...", COLOR_PRIMARY)
+
+    def finish_capture(self):
+        name = self.capture_name
+        if not name:
+            return
+
+        self.save_face_samples(name, self.capture_samples[:SAMPLE_TARGET])
         self.known_names.append(name)
         self.refresh_names_list()
-        self.set_info(f"{name} ajouté (mode démo).", COLOR_PRIMARY)
 
-    # Supprimer la personne sélectionnée
+        self.current_mode = "detection"
+        self.capture_name = ""
+        self.capture_samples = []
+
+        messagebox.showinfo("Succès", f"{name} a été ajouté (30 images enregistrées).")
+        self.set_info("Capture terminée. Prochaine étape : entraînement du modèle.", COLOR_PRIMARY)
+
+    def save_face_samples(self, name, samples):
+        os.makedirs(FACE_SAMPLES_DIR, exist_ok=True)
+        person_dir = os.path.join(FACE_SAMPLES_DIR, name)
+        os.makedirs(person_dir, exist_ok=True)
+
+        for i, img in enumerate(samples):
+            path = os.path.join(person_dir, f"sample_{i}.jpg")
+            cv2.imwrite(path, img)
+
     def delete_user(self):
         if not self.known_names:
             messagebox.showwarning("Aucun visage", "Aucune personne enregistrée.")
@@ -262,15 +338,13 @@ class RecognitionSystemApp:
         name = self.known_names[index]
         self.known_names.pop(index)
         self.refresh_names_list()
-        self.set_info(f"{name} supprimé (mode démo).", COLOR_DANGER)
+        self.set_info(f"{name} supprimé (liste seulement).", COLOR_DANGER)
 
-    # Met à jour l'affichage de la liste
     def refresh_names_list(self):
         self.names_list.delete(0, tk.END)
         for name in self.known_names:
             self.names_list.insert(tk.END, name)
 
-    # Met à jour le texte d'information
     def set_info(self, text, color):
         self.info_label.config(text=text, fg=color)
 

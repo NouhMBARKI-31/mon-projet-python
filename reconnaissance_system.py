@@ -30,6 +30,9 @@ class RecognitionSystemApp:
         self.video = None
         self.camera_running = False
 
+        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
+        self.face_cascade = cv2.CascadeClassifier(cascade_path)
+
         self.setup_gui()
         self.start_camera()
 
@@ -179,6 +182,9 @@ class RecognitionSystemApp:
 
     # Caméra
     def start_camera(self):
+        if self.face_cascade.empty():
+            self.set_info("Erreur : modèle Haar Cascade introuvable.", COLOR_DANGER)
+
         self.video = cv2.VideoCapture(0)
         if not self.video.isOpened():
             self.set_info("Erreur : caméra introuvable (index 0).", COLOR_DANGER)
@@ -198,8 +204,29 @@ class RecognitionSystemApp:
             self.root.after(200, self.update_camera)
             return
 
+        frame = self.process_detection(frame)
         self.show_frame(frame)
         self.root.after(20, self.update_camera)
+
+    def process_detection(self, frame):
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+        faces = self.face_cascade.detectMultiScale(
+            gray,
+            scaleFactor=1.3,
+            minNeighbors=5
+        )
+
+        if len(faces) == 0:
+            self.set_info("Aucun visage détecté.", COLOR_MUTED)
+            return frame
+
+        self.set_info(f"{len(faces)} visage(s) détecté(s).", COLOR_PRIMARY)
+
+        for (x, y, w, h) in faces:
+            cv2.rectangle(frame, (x, y), (x + w, y + h), (34, 197, 94), 2)
+
+        return frame
 
     def show_frame(self, frame):
         frame = cv2.resize(frame, FRAME_SIZE)

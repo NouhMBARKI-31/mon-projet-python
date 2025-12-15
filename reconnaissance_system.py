@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog
 
 import os
+import shutil
 import cv2
 from PIL import Image, ImageTk
 
@@ -325,6 +326,10 @@ class RecognitionSystemApp:
             cv2.imwrite(path, img)
 
     def delete_user(self):
+        if self.current_mode == "capture":
+            messagebox.showwarning("Capture en cours", "Termine d'abord la capture avant de supprimer.")
+            return
+
         if not self.known_names:
             messagebox.showwarning("Aucun visage", "Aucune personne enregistrée.")
             return
@@ -336,9 +341,25 @@ class RecognitionSystemApp:
 
         index = selection[0]
         name = self.known_names[index]
+
+        confirm = messagebox.askyesno(
+            "Confirmation",
+            f"Supprimer définitivement {name} et ses images ?"
+        )
+        if not confirm:
+            return
+
+        person_dir = os.path.join(FACE_SAMPLES_DIR, name)
+        if os.path.isdir(person_dir):
+            try:
+                shutil.rmtree(person_dir)
+            except Exception:
+                messagebox.showerror("Erreur", "Impossible de supprimer le dossier des images.")
+                return
+
         self.known_names.pop(index)
         self.refresh_names_list()
-        self.set_info(f"{name} supprimé (liste seulement).", COLOR_DANGER)
+        self.set_info(f"{name} supprimé (dossier supprimé).", COLOR_DANGER)
 
     def refresh_names_list(self):
         self.names_list.delete(0, tk.END)

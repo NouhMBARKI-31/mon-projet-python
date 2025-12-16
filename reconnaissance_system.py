@@ -30,6 +30,8 @@ SAMPLE_TARGET = 30
 RECO_MODEL_FILE = "face_recognizer.yml"
 NAMES_FILE = "names.pkl"
 
+CONFIDENCE_THRESHOLD = 70
+
 
 class RecognitionSystemApp:
     # Point d'entrée de notre application
@@ -129,7 +131,7 @@ class RecognitionSystemApp:
 
         tk.Label(
             right,
-            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Capture + entraînement",
+            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Reconnaissance en direct",
             font=FONT_TEXT,
             bg=BG_RIGHT,
             fg=COLOR_MUTED,
@@ -249,10 +251,41 @@ class RecognitionSystemApp:
             self.set_info("Aucun visage détecté.", COLOR_MUTED)
             return frame
 
-        self.set_info(f"{len(faces)} visage(s) détecté(s).", COLOR_PRIMARY)
+        if not self.trained or not self.known_names or self.face_recognizer is None:
+            self.set_info("Visage détecté. Aucun modèle entraîné.", COLOR_MUTED)
+        else:
+            self.set_info("Visage détecté. Reconnaissance en cours...", COLOR_PRIMARY)
 
         for (x, y, w, h) in faces:
-            cv2.rectangle(frame, (x, y), (x + w, y + h), (34, 197, 94), 2)
+            face_roi = gray[y:y + h, x:x + w]
+            face_roi = cv2.resize(face_roi, (200, 200))
+
+            text = "Inconnu"
+            color = (239, 68, 68)
+
+            if self.trained and self.face_recognizer is not None and self.known_names:
+                label, confidence = self.face_recognizer.predict(face_roi)
+
+                if confidence < CONFIDENCE_THRESHOLD and 0 <= label < len(self.known_names):
+                    name = self.known_names[label]
+                    text = name
+                    color = (34, 197, 94)
+                    self.last_label.config(text=f"Dernière personne reconnue : {name}")
+                    self.set_info(f"Reconnu : {name} (confiance {int(confidence)})", COLOR_PRIMARY)
+                else:
+                    self.set_info(f"Visage détecté mais non reconnu (confiance {int(confidence)}).", COLOR_DANGER)
+
+            cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
+            cv2.rectangle(frame, (x, y - 28), (x + w, y), color, -1)
+            cv2.putText(
+                frame,
+                text,
+                (x + 6, y - 8),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 255, 255),
+                2
+            )
 
         return frame
 

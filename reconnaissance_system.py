@@ -55,6 +55,9 @@ class RecognitionSystemApp:
         self.capture_samples = []
         self.capture_name = ""
 
+        self._last_info_text = ""
+        self.last_recognized_name = None
+
         self.load_data()
 
         self.setup_gui()
@@ -252,40 +255,64 @@ class RecognitionSystemApp:
             return frame
 
         if not self.trained or not self.known_names or self.face_recognizer is None:
-            self.set_info("Visage détecté. Aucun modèle entraîné.", COLOR_MUTED)
+            self.set_info(f"{len(faces)} visage(s) détecté(s). Modèle non entraîné.", COLOR_MUTED)
         else:
-            self.set_info("Visage détecté. Reconnaissance en cours...", COLOR_PRIMARY)
+            self.set_info(f"{len(faces)} visage(s) détecté(s).", COLOR_PRIMARY)
+
+        recognized_any = False
+        best_name = None
+        best_conf = 999
 
         for (x, y, w, h) in faces:
             face_roi = gray[y:y + h, x:x + w]
+            if face_roi.size == 0:
+                continue
+
             face_roi = cv2.resize(face_roi, (200, 200))
 
             text = "Inconnu"
             color = (239, 68, 68)
+            conf_value = None
 
             if self.trained and self.face_recognizer is not None and self.known_names:
-                label, confidence = self.face_recognizer.predict(face_roi)
+                try:
+                    label, confidence = self.face_recognizer.predict(face_roi)
+                    conf_value = int(confidence)
 
-                if confidence < CONFIDENCE_THRESHOLD and 0 <= label < len(self.known_names):
-                    name = self.known_names[label]
-                    text = name
-                    color = (34, 197, 94)
-                    self.last_label.config(text=f"Dernière personne reconnue : {name}")
-                    self.set_info(f"Reconnu : {name} (confiance {int(confidence)})", COLOR_PRIMARY)
-                else:
-                    self.set_info(f"Visage détecté mais non reconnu (confiance {int(confidence)}).", COLOR_DANGER)
+                    if confidence < CONFIDENCE_THRESHOLD and 0 <= label < len(self.known_names):
+                        name = self.known_names[label]
+                        text = name
+                        color = (34, 197, 94)
+                        recognized_any = True
+
+                        if confidence < best_conf:
+                            best_conf = confidence
+                            best_name = name
+                    else:
+                        text = f"Inconnu ({conf_value})"
+                except Exception:
+                    text = "Inconnu"
+                    conf_value = None
 
             cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
-            cv2.rectangle(frame, (x, y - 28), (x + w, y), color, -1)
+
+            top = max(0, y - 28)
+            cv2.rectangle(frame, (x, top), (x + w, y), color, -1)
             cv2.putText(
                 frame,
                 text,
-                (x + 6, y - 8),
+                (x + 6, max(18, y - 8)),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.7,
                 (255, 255, 255),
                 2
             )
+
+        if recognized_any and best_name:
+            if best_name != self.last_recognized_name:
+                self.last_recognized_name = best_name
+                self.last_label.config(text=f"Dernière personne reconnue : {best_name}")
+            self.set_info(f"Reconnu : {best_name} (confiance {int(best_conf)})", COLOR_PRIMARY)
 
         return frame
 
@@ -431,6 +458,9 @@ class RecognitionSystemApp:
             self.names_list.insert(tk.END, name)
 
     def set_info(self, text, color):
+        if text == self._last_info_text:
+            return
+        self._last_info_text = text
         self.info_label.config(text=text, fg=color)
 
     # Modèle

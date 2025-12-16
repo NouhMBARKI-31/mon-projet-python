@@ -3,6 +3,8 @@ from tkinter import messagebox, simpledialog
 
 import os
 import shutil
+import pickle
+import numpy as np
 import cv2
 from PIL import Image, ImageTk
 
@@ -25,12 +27,15 @@ FRAME_SIZE = (780, 520)
 
 FACE_SAMPLES_DIR = "face_samples"
 SAMPLE_TARGET = 30
+RECO_MODEL_FILE = "face_recognizer.yml"
+NAMES_FILE = "names.pkl"
 
 
 class RecognitionSystemApp:
     # Point d'entrée de notre application
     def __init__(self):
         self.known_names = []
+        self.trained = False
 
         self.video = None
         self.camera_running = False
@@ -38,11 +43,27 @@ class RecognitionSystemApp:
         cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
         self.face_cascade = cv2.CascadeClassifier(cascade_path)
 
+        self.face_recognizer = None
+        try:
+            self.face_recognizer = cv2.face.LBPHFaceRecognizer_create()
+        except AttributeError:
+            self.face_recognizer = None
+
         self.current_mode = "detection"
         self.capture_samples = []
         self.capture_name = ""
 
+        self.load_data()
+
         self.setup_gui()
+        self.refresh_names_list()
+
+        if self.face_recognizer is None:
+            messagebox.showwarning(
+                "Librairie manquante",
+                "cv2.face n'est pas disponible.\nInstalle opencv-contrib-python pour activer l'entraînement/reconnaissance."
+            )
+
         self.start_camera()
 
     # Construction de la fenêtre principale
@@ -108,7 +129,7 @@ class RecognitionSystemApp:
 
         tk.Label(
             right,
-            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Capture puis reconnaissance",
+            text="1) Ajouter un visage\n2) Regarder la caméra\n3) Capture + entraînement",
             font=FONT_TEXT,
             bg=BG_RIGHT,
             fg=COLOR_MUTED,
@@ -175,8 +196,6 @@ class RecognitionSystemApp:
             selectbackground=COLOR_PRIMARY,
         )
         self.names_list.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
-
-        self.refresh_names_list()
 
         tk.Button(
             right,
@@ -307,14 +326,22 @@ class RecognitionSystemApp:
 
         self.save_face_samples(name, self.capture_samples[:SAMPLE_TARGET])
         self.known_names.append(name)
+
+        self.train_recognizer()
+        self.save_data()
+
         self.refresh_names_list()
 
         self.current_mode = "detection"
         self.capture_name = ""
         self.capture_samples = []
 
-        messagebox.showinfo("Succès", f"{name} a été ajouté (30 images enregistrées).")
-        self.set_info("Capture terminée. Prochaine étape : entraînement du modèle.", COLOR_PRIMARY)
+        if self.trained:
+            messagebox.showinfo("Succès", f"{name} a été ajouté et le modèle a été entraîné.")
+            self.set_info("Capture terminée et modèle entraîné.", COLOR_PRIMARY)
+        else:
+            messagebox.showinfo("Succès", f"{name} a été ajouté (images enregistrées).")
+            self.set_info("Capture terminée. Modèle non entraîné.", COLOR_DANGER)
 
     def save_face_samples(self, name, samples):
         os.makedirs(FACE_SAMPLES_DIR, exist_ok=True)
@@ -358,8 +385,12 @@ class RecognitionSystemApp:
                 return
 
         self.known_names.pop(index)
+
+        self.train_recognizer()
+        self.save_data()
+
         self.refresh_names_list()
-        self.set_info(f"{name} supprimé (dossier supprimé).", COLOR_DANGER)
+        self.set_info(f"{name} supprimé (modèle mis à jour).", COLOR_DANGER)
 
     def refresh_names_list(self):
         self.names_list.delete(0, tk.END)
@@ -368,6 +399,62 @@ class RecognitionSystemApp:
 
     def set_info(self, text, color):
         self.info_label.config(text=text, fg=color)
+
+    # Modèle
+    def train_recognizer(self):
+        if self.face_recognizer is None:
+            self.trained = False
+            return
+
+        os.makedirs(FACE_SAMPLES_DIR, exist_ok=True)
+
+        faces = []
+        labels = []
+
+        for user_id, name in enumerate(self.known_names):
+            person_dir = os.path.join(FACE_SAMPLES_DIR, name)
+            if not os.path.isdir(person_dir):
+                continue
+
+            for filename in os.listdir(person_dir):
+                if not filename.lower().endswith(".jpg"):
+                    continue
+
+                img_path = os.path.join(person_dir, filename)
+                img = cv2.imread(img_path, cv2.IMREAD_GRAYSCALE)
+                if img is None:
+                    continue
+
+                faces.append(img)
+                labels.append(user_id)
+
+        if faces:
+            self.face_recognizer.train(faces, np.array(labels))
+            self.trained = True
+        else:
+            self.trained = False
+
+    def save_data(self):
+        if self.face_recognizer is not None and self.trained:
+            self.face_recognizer.write(RECO_MODEL_FILE)
+
+        with open(NAMES_FILE, "wb") as f:
+            pickle.dump(self.known_names, f)
+
+    def load_data(self):
+        if os.path.exists(NAMES_FILE):
+            try:
+                with open(NAMES_FILE, "rb") as f:
+                    self.known_names = pickle.load(f)
+            except Exception:
+                self.known_names = []
+
+        if self.face_recognizer is not None and os.path.exists(RECO_MODEL_FILE):
+            try:
+                self.face_recognizer.read(RECO_MODEL_FILE)
+                self.trained = True
+            except Exception:
+                self.trained = False
 
     # Fermeture propre
     def quit_app(self):
